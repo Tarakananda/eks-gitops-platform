@@ -47,7 +47,8 @@ jobs:
           ./kubeconform -strict -ignore-missing-schemas -summary /tmp/rendered.yaml
   build-scan-push:
     needs: test-and-validate
-    if: github.ref == 'refs/heads/main'
+    # Skips until AWS OIDC vars (AWS_CI_ROLE_ARN, ECR_REGISTRY) are configured.
+    if: github.ref == 'refs/heads/main' && vars.AWS_CI_ROLE_ARN != '' && vars.ECR_REGISTRY != ''
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
