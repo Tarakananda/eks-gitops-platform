@@ -21,9 +21,18 @@ provider "aws" {
   }
 }
 
-variable "region" { type = string, default = "ap-south-1" }
-variable "cluster_name" { type = string, default = "platform-dev" }
-variable "azs" { type = list(string), default = ["ap-south-1a", "ap-south-1b"] }
+variable "region" {
+  type    = string
+  default = "ap-south-1"
+}
+variable "cluster_name" {
+  type    = string
+  default = "platform-dev"
+}
+variable "azs" {
+  type    = list(string)
+  default = ["ap-south-1a", "ap-south-1b"]
+}
 
 module "vpc" {
   source       = "../../modules/vpc"

@@ -1,14 +1,20 @@
 variable "name" { type = string }
-variable "cidr" { type = string, default = "10.0.0.0/16" }
+variable "cidr" {
+  type    = string
+  default = "10.0.0.0/16"
+}
 variable "azs" { type = list(string) }
 variable "cluster_name" { type = string }
-variable "single_nat" { type = bool, default = true } # dev cost control; false = NAT per AZ
+variable "single_nat" {
+  type    = bool
+  default = true
+} # dev cost control; false = NAT per AZ
 
 resource "aws_vpc" "this" {
   cidr_block           = var.cidr
   enable_dns_hostnames = true
   enable_dns_support   = true
-  tags = { Name = var.name }
+  tags                 = { Name = var.name }
 }
 
 resource "aws_internet_gateway" "this" {
@@ -93,7 +99,7 @@ resource "aws_cloudwatch_log_group" "flow" {
 resource "aws_iam_role" "flow" {
   name = "${var.name}-vpc-flow-logs"
   assume_role_policy = jsonencode({
-    Version = "2012-10-17"
+    Version   = "2012-10-17"
     Statement = [{ Effect = "Allow", Principal = { Service = "vpc-flow-logs.amazonaws.com" }, Action = "sts:AssumeRole" }]
   })
 }

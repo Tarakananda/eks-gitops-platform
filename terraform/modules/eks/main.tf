@@ -1,11 +1,26 @@
 variable "cluster_name" { type = string }
-variable "cluster_version" { type = string, default = "1.31" }
+variable "cluster_version" {
+  type    = string
+  default = "1.31"
+}
 variable "vpc_id" { type = string }
 variable "subnet_ids" { type = list(string) } # private subnets for nodes + control plane ENIs
-variable "node_instance_types" { type = list(string), default = ["t3.medium"] }
-variable "node_desired" { type = number, default = 2 }
-variable "node_min" { type = number, default = 1 }
-variable "node_max" { type = number, default = 4 }
+variable "node_instance_types" {
+  type    = list(string)
+  default = ["t3.medium"]
+}
+variable "node_desired" {
+  type    = number
+  default = 2
+}
+variable "node_min" {
+  type    = number
+  default = 1
+}
+variable "node_max" {
+  type    = number
+  default = 4
+}
 
 resource "aws_kms_key" "eks" {
   description             = "EKS secrets encryption for ${var.cluster_name}"
@@ -16,7 +31,7 @@ resource "aws_kms_key" "eks" {
 resource "aws_iam_role" "cluster" {
   name = "${var.cluster_name}-cluster-role"
   assume_role_policy = jsonencode({
-    Version = "2012-10-17"
+    Version   = "2012-10-17"
     Statement = [{ Effect = "Allow", Principal = { Service = "eks.amazonaws.com" }, Action = "sts:AssumeRole" }]
   })
 }
@@ -56,7 +71,7 @@ resource "aws_iam_openid_connect_provider" "eks" {
 resource "aws_iam_role" "node" {
   name = "${var.cluster_name}-node-role"
   assume_role_policy = jsonencode({
-    Version = "2012-10-17"
+    Version   = "2012-10-17"
     Statement = [{ Effect = "Allow", Principal = { Service = "ec2.amazonaws.com" }, Action = "sts:AssumeRole" }]
   })
 }
