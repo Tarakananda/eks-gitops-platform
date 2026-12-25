@@ -1,0 +1,32 @@
+# SLO-style alerts: 99.9% availability target for platform-api.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: platform-api-slo
+  labels: {release: kube-prometheus-stack}
+spec:
+  groups:
+    - name: platform-api.slo
+      rules:
+        - alert: PlatformApiHighErrorRateFastBurn
+          expr: |
+            (sum(rate(http_requests_total{path!="/metrics",status=~"5.."}[5m]))
+             / sum(rate(http_requests_total{path!="/metrics"}[5m]))) > 0.0144
+          for: 2m
+          labels: {severity: page}
+          annotations:
+            summary: "platform-api burning error budget fast (14.4x, 5m window)"
+        - alert: PlatformApiHighErrorRateSlowBurn
+          expr: |
+            (sum(rate(http_requests_total{path!="/metrics",status=~"5.."}[1h]))
+             / sum(rate(http_requests_total{path!="/metrics"}[1h]))) > 0.003
+          for: 15m
+          labels: {severity: ticket}
+          annotations:
+            summary: "platform-api burning error budget slowly (3x, 1h window)"
+        - alert: PlatformApiDown
+          expr: up{job="platform-api"} == 0
+          for: 2m
+          labels: {severity: page}
+          annotations:
+            summary: "platform-api scrape target down"

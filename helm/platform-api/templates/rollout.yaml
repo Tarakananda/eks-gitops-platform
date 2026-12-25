@@ -1,0 +1,67 @@
+{{- if .Values.rollout.enabled }}
+# Argo Rollouts canary with Prometheus analysis: abort + auto-rollback if the
+# 5xx ratio breaches the SLO during any step. Requires Argo Rollouts CRDs.
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: {{ include "platform-api.name" . }}
+  labels: {{- include "platform-api.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels: {{- include "platform-api.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "platform-api.selectorLabels" . | nindent 8 }}
+    spec:
+      serviceAccountName: {{ .Values.serviceAccount.name }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: platform-api
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports: [{name: http, containerPort: {{ .Values.service.targetPort }}}]
+          readinessProbe:
+            httpGet: {path: /readyz, port: http}
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 10
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+  strategy:
+    canary:
+      steps:
+        {{- range .Values.rollout.steps }}
+        - setWeight: {{ . }}
+        - pause: {duration: 2m}
+        {{- end }}
+      analysis:
+        templates: [{templateName: error-rate}]
+        args: [{name: service-name, value: {{ include "platform-api.name" . }}}]
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: error-rate
+spec:
+  args: [{name: service-name}]
+  metrics:
+    - name: success-rate
+      interval: 1m
+      count: 3
+      successCondition: result[0] >= 0.99
+      provider:
+        prometheus:
+          address: http://kube-prometheus-stack-prometheus.monitoring.svc:9090
+          query: |
+            sum(rate(http_requests_total{path!="/metrics",status!~"5.."}[2m]))
+            /
+            sum(rate(http_requests_total{path!="/metrics"}[2m]))
+{{- end }}

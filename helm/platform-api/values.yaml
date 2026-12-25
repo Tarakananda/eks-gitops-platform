@@ -1,0 +1,40 @@
+replicaCount: 2
+image:
+  repository: ""            # set by GitOps overlay / CI tag bump, e.g. <acct>.dkr.ecr.ap-south-1.amazonaws.com/platform-api
+  tag: "latest"             # CI replaces with immutable commit-SHA tag
+  pullPolicy: IfNotPresent
+serviceAccount:
+  create: true
+  name: platform-api
+  annotations: {}           # eks.amazonaws.com/role-arn: <IRSA role from terraform output>
+service:
+  type: ClusterIP
+  port: 80
+  targetPort: 8080
+resources:
+  requests: {cpu: 100m, memory: 128Mi}
+  limits: {cpu: 500m, memory: 256Mi}
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 6
+  targetCPUUtilizationPercentage: 70
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+networkPolicy:
+  enabled: true
+serviceMonitor:
+  enabled: true
+  interval: 30s
+ingress:
+  enabled: false            # enable with AWS Load Balancer Controller in prod
+  className: alb
+  host: platform-api.example.com
+externalSecret:
+  enabled: false            # enable once External Secrets Operator + IRSA are installed
+  secretStoreName: aws-secrets-manager
+  remoteKey: platform-api/dev
+rollout:
+  enabled: false            # true = Argo Rollouts canary instead of Deployment
+  steps: [10, 50, 100]

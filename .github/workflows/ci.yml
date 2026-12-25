@@ -1,0 +1,74 @@
+name: CI
+on:
+  push: {branches: [main]}
+  pull_request:
+permissions:
+  contents: read
+  id-token: write   # OIDC to AWS for ECR push; no long-lived AWS keys
+jobs:
+  test-and-validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - name: Unit tests
+        run: python3 -m unittest discover -s app -v
+      - name: YAML syntax check
+        run: |
+          pip install pyyaml
+          python3 - <<'PY'
+          import glob, yaml, sys
+          bad = []
+          for f in glob.glob("gitops/**/*.yaml", recursive=True) + glob.glob("monitoring/*.yaml"):
+              try:
+                  list(yaml.safe_load_all(open(f)))
+              except Exception as e:
+                  bad.append((f, str(e)))
+          print(bad or "all YAML OK"); sys.exit(1 if bad else 0)
+          PY
+      - name: Terraform fmt + validate
+        uses: hashicorp/setup-terraform@v3
+        with: {terraform_version: "1.9.8"}
+      - run: terraform fmt -check -recursive terraform
+      - run: |
+          terraform -chdir=terraform/envs/dev init -backend=false -input=false
+          terraform -chdir=terraform/envs/dev validate
+      - name: Helm lint + template
+        uses: azure/setup-helm@v4
+      - run: |
+          helm lint helm/platform-api
+          helm template platform-api helm/platform-api --namespace platform-api > /tmp/rendered.yaml
+          helm template platform-api helm/platform-api --namespace platform-api \
+            --set rollout.enabled=true --set ingress.enabled=true --set externalSecret.enabled=true >> /tmp/rendered.yaml
+      - name: Manifest schema validation (kubeconform)
+        run: |
+          curl -sL https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz | tar xz kubeconform
+          ./kubeconform -strict -ignore-missing-schemas -summary /tmp/rendered.yaml
+  build-scan-push:
+    needs: test-and-validate
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image (immutable SHA tag)
+        run: docker build -t platform-api:${{ github.sha }} app
+      - name: Trivy gate — fail on fixable HIGH/CRITICAL
+        uses: aquasecurity/trivy-action@0.24.0
+        with:
+          image-ref: platform-api:${{ github.sha }}
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+      - name: Configure AWS via OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_CI_ROLE_ARN }}
+          aws-region: ap-south-1
+      - name: Push to ECR
+        run: |
+          aws ecr get-login-password | docker login --username AWS --password-stdin ${{ vars.ECR_REGISTRY }}
+          docker tag platform-api:${{ github.sha }} ${{ vars.ECR_REGISTRY }}/platform-api:${{ github.sha }}
+          docker push ${{ vars.ECR_REGISTRY }}/platform-api:${{ github.sha }}
+      # Promotion = commit the new tag to gitops/apps/platform-api.yaml;
+      # Argo CD syncs it. CI never applies to the cluster directly.
